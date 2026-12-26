@@ -89,6 +89,16 @@ export class InventoryService {
     if (user.role === UserRole.ADMIN) return pharmacy;
 
     if (
+      pharmacy.status !== 'APPROVED' ||
+      !pharmacy.isActive ||
+      pharmacy.deletedAt
+    ) {
+      throw new ForbiddenException(
+        'Pharmacy must be approved and active to manage inventory',
+      );
+    }
+
+    if (
       user.role === UserRole.PHARMACY_OWNER ||
       (user.role as string) === 'PHARMACY'
     ) {
@@ -195,7 +205,9 @@ export class InventoryService {
         stockMovements: true,
       },
     });
-    if (!inventory) throw new NotFoundException('Inventory not found');
+    if (!inventory || inventory.deletedAt || inventory.pharmacyId !== safePharmacyId) {
+      throw new NotFoundException('Inventory not found');
+    }
     return inventory;
   }
 
@@ -216,7 +228,9 @@ export class InventoryService {
     const inventory = await prisma.inventory.findUnique({
       where: { id: safeId },
     });
-    if (!inventory) throw new NotFoundException('Inventory not found');
+    if (!inventory || inventory.deletedAt || inventory.pharmacyId !== safePharmacyId) {
+      throw new NotFoundException('Inventory not found');
+    }
 
     const expiryDate =
       (safeDto as any).expiryDate !== undefined
@@ -296,6 +310,13 @@ export class InventoryService {
     const safePharmacyId = validateUuid(pharmacyId, 'pharmacyId');
 
     await this.ensureWriteAccess(safePharmacyId, user);
+
+    const existing = await prisma.inventory.findUnique({
+      where: { id: safeId },
+    });
+    if (!existing || existing.deletedAt || existing.pharmacyId !== safePharmacyId) {
+      throw new NotFoundException('Inventory not found');
+    }
 
     const result = await prisma.inventory.update({
       where: { id: safeId },

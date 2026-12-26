@@ -151,33 +151,3 @@ export class DeliveryStatusWebhookDto {
   retryCount?: number;
 }
 
-export class InboundSmsWebhookDto {
-  @IsOptional()
-  @IsString()
-  from?: string;
-
-  @IsOptional()
-  @IsString()
-  phoneNumber?: string;
-
-  @IsOptional()
-  @IsString()
-  to?: string;
-
-  @IsOptional()
-  @IsString()
-  text?: string;
-
-  @IsOptional()
-  @IsString()
-  message?: string;
-
-  @IsOptional()
-  @IsString()
-  date?: string;
-
-  @IsOptional()
-  @IsString()
-  id?: string;
-}
-

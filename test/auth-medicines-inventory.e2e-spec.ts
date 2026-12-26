@@ -48,7 +48,10 @@ describe('Auth, medicines, and inventory API (e2e)', () => {
     return decodeURIComponent(cookie!.split(';', 1)[0].split('=', 2)[1]);
   };
 
+  const originalFrontendUrl = process.env.FRONTEND_URL;
+
   beforeAll(async () => {
+    process.env.FRONTEND_URL = 'https://app.example.com';
     authService = {
       login: jest.fn().mockResolvedValue({
         id: 'user-1',
@@ -112,6 +115,11 @@ describe('Auth, medicines, and inventory API (e2e)', () => {
   });
 
   afterAll(async () => {
+    if (originalFrontendUrl === undefined) {
+      delete process.env.FRONTEND_URL;
+    } else {
+      process.env.FRONTEND_URL = originalFrontendUrl;
+    }
     await app.close();
   });
 

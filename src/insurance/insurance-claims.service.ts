@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import {
@@ -325,7 +326,10 @@ export class InsuranceClaimsService {
     return updatedClaim;
   }
 
-  async batchPayClaims(dto: BatchPayClaimsDto) {
+  async batchPayClaims(
+    dto: BatchPayClaimsDto,
+    scopedInsuranceId?: string,
+  ) {
     const prisma = this.prismaService.prisma;
 
     const results = [];
@@ -339,6 +343,12 @@ export class InsuranceClaimsService {
         if (!claim) {
           results.push({ success: false, claimId, error: 'Claim not found' });
           continue;
+        }
+
+        if (scopedInsuranceId && claim.insuranceId !== scopedInsuranceId) {
+          throw new ForbiddenException(
+            'Access denied to another insurance provider claim',
+          );
         }
 
         if (claim.status !== 'APPROVED') {
@@ -360,6 +370,9 @@ export class InsuranceClaimsService {
 
         results.push({ success: true, claimId, claim: updatedClaim });
       } catch (error: any) {
+        if (error instanceof ForbiddenException) {
+          throw error;
+        }
         results.push({ success: false, claimId, error: error.message });
       }
     }

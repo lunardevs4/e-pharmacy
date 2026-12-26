@@ -190,45 +190,6 @@ export class ReminderSchedulerService {
     });
   }
 
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
-  async markMissedDoses() {
-    await this.runWithReconnect(async () => {
-      const prisma = this.prismaService.prisma;
-      const now = new Date();
-      const windowStart = new Date(now);
-      windowStart.setDate(windowStart.getDate() - 1);
-      windowStart.setHours(0, 0, 0, 0);
-      const windowEnd = new Date(now);
-      windowEnd.setDate(windowEnd.getDate() - 1);
-      windowEnd.setHours(23, 59, 59, 999);
-
-      const result = await prisma.reminderLog.updateMany({
-        where: {
-          status: {
-            in: [
-              ReminderStatus.PENDING,
-              ReminderStatus.QUEUED,
-              ReminderStatus.SENT,
-              ReminderStatus.DELIVERED,
-            ],
-          },
-          createdAt: { gte: windowStart, lte: windowEnd },
-        },
-        data: { status: ReminderStatus.MISSED },
-      });
-
-      if (result.count > 0) {
-        this.logger.log(
-          `Marked ${result.count} dose(s) as MISSED from yesterday`,
-        );
-      }
-    }).catch((error) => {
-      this.logger.error(
-        `Mark missed doses run failed: ${(error as Error).message}`,
-      );
-    });
-  }
-
   @Cron('*/5 * * * *')
   async retryFailedReminders() {
     await this.runWithReconnect(async () => {
@@ -241,7 +202,6 @@ export class ReminderSchedulerService {
         where: {
           status: ReminderStatus.FAILED,
           type: NotificationType.SMS,
-          confirmationTime: null,
           retryCount: { lt: maxRetries },
           createdAt: { gte: twoHoursAgo },
         },

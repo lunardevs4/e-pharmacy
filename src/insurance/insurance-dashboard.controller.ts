@@ -67,8 +67,15 @@ export class InsuranceDashboardController {
   @Roles(UserRole.INSURANCE, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get insurance dashboard summary' })
   @ApiQuery({ name: 'insuranceId', required: false })
-  async getSummary(@Query('insuranceId') insuranceId?: string) {
-    return this.dashboardService.getSummary(insuranceId);
+  async getSummary(
+    @Req() req: any,
+    @Query('insuranceId') insuranceId?: string,
+  ) {
+    const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+      req.user,
+      insuranceId,
+    );
+    return this.dashboardService.getSummary(scopedInsuranceId);
   }
 
   @Get('claims')
@@ -88,6 +95,7 @@ export class InsuranceDashboardController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async getClaims(
+    @Req() req: any,
     @Query('insuranceId') insuranceId?: string,
     @Query('pharmacyId') pharmacyId?: string,
     @Query('status') status?: string,
@@ -96,9 +104,17 @@ export class InsuranceDashboardController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.claimsService.getClaims(
+    const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+      req.user,
       insuranceId,
+    );
+    const scopedPharmacyId = await this.dashboardService.resolvePharmacyScope(
+      req.user,
       pharmacyId,
+    );
+    return this.claimsService.getClaims(
+      scopedInsuranceId,
+      scopedPharmacyId,
       status,
       startDate,
       endDate,
@@ -117,8 +133,15 @@ export class InsuranceDashboardController {
   )
   @ApiOperation({ summary: 'Get outstanding payments' })
   @ApiQuery({ name: 'pharmacyId', required: false })
-  async getOutstandingPayments(@Query('pharmacyId') pharmacyId?: string) {
-    return this.claimsService.getOutstandingPayments(pharmacyId);
+  async getOutstandingPayments(
+    @Req() req: any,
+    @Query('pharmacyId') pharmacyId?: string,
+  ) {
+    const scopedPharmacyId = await this.dashboardService.resolvePharmacyScope(
+      req.user,
+      pharmacyId,
+    );
+    return this.claimsService.getOutstandingPayments(scopedPharmacyId);
   }
 
   @Get('claims/:id')
@@ -131,8 +154,28 @@ export class InsuranceDashboardController {
   )
   @ApiOperation({ summary: 'Get claim by ID' })
   @ApiParam({ name: 'id', description: 'Claim ID' })
-  async getClaimById(@Param('id') id: string) {
-    return this.claimsService.getClaimById(id);
+  async getClaimById(@Param('id') id: string, @Req() req: any) {
+    const claim = await this.claimsService.getClaimById(id);
+    if (req.user.role === UserRole.INSURANCE) {
+      const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+        req.user,
+      );
+      this.dashboardService.assertSameInsurance(
+        claim.insuranceId,
+        scopedInsuranceId,
+        'claim',
+      );
+    } else if (
+      req.user.role === UserRole.PHARMACY ||
+      req.user.role === UserRole.PHARMACY_OWNER ||
+      req.user.role === UserRole.PHARMACIST
+    ) {
+      await this.dashboardService.resolvePharmacyScope(
+        req.user,
+        claim.pharmacyId,
+      );
+    }
+    return claim;
   }
 
   @Post('claims')
@@ -144,8 +187,20 @@ export class InsuranceDashboardController {
     UserRole.PHARMACIST,
   )
   @ApiOperation({ summary: 'Create new insurance claim' })
-  async createClaim(@Body() dto: CreateInsuranceClaimDto) {
-    return this.claimsService.createClaim(dto);
+  async createClaim(@Req() req: any, @Body() dto: CreateInsuranceClaimDto) {
+    const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+      req.user,
+      dto.insuranceId,
+    );
+    const scopedPharmacyId = await this.dashboardService.resolvePharmacyScope(
+      req.user,
+      dto.pharmacyId,
+    );
+    return this.claimsService.createClaim({
+      ...dto,
+      ...(scopedInsuranceId ? { insuranceId: scopedInsuranceId } : {}),
+      ...(scopedPharmacyId ? { pharmacyId: scopedPharmacyId } : {}),
+    });
   }
 
   @Patch('claims/:id/status')
@@ -154,16 +209,31 @@ export class InsuranceDashboardController {
   @ApiParam({ name: 'id', description: 'Claim ID' })
   async updateClaimStatus(
     @Param('id') id: string,
+    @Req() req: any,
     @Body() dto: UpdateClaimStatusDto,
   ) {
+    if (req.user.role === UserRole.INSURANCE) {
+      const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+        req.user,
+      );
+      const claim = await this.claimsService.getClaimById(id);
+      this.dashboardService.assertSameInsurance(
+        claim.insuranceId,
+        scopedInsuranceId,
+        'claim',
+      );
+    }
     return this.claimsService.updateClaimStatus(id, dto);
   }
 
   @Post('claims/batch-pay')
   @Roles(UserRole.INSURANCE, UserRole.ADMIN)
   @ApiOperation({ summary: 'Batch pay approved claims' })
-  async batchPayClaims(@Body() dto: BatchPayClaimsDto) {
-    return this.claimsService.batchPayClaims(dto);
+  async batchPayClaims(@Req() req: any, @Body() dto: BatchPayClaimsDto) {
+    const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+      req.user,
+    );
+    return this.claimsService.batchPayClaims(dto, scopedInsuranceId);
   }
 
   @Get('pharmacies')
@@ -329,14 +399,19 @@ export class InsuranceDashboardController {
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async getPatients(
+    @Req() req: any,
     @Query('insuranceId') insuranceId?: string,
     @Query('status') status?: string,
     @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.patientsService.getPatients(
+    const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+      req.user,
       insuranceId,
+    );
+    return this.patientsService.getPatients(
+      scopedInsuranceId,
       status,
       search,
       page ? parseInt(page) : 1,
@@ -348,15 +423,36 @@ export class InsuranceDashboardController {
   @Roles(UserRole.INSURANCE, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get insured patient by ID' })
   @ApiParam({ name: 'id', description: 'Patient ID' })
-  async getPatientById(@Param('id') id: string) {
-    return this.patientsService.getPatientById(id);
+  async getPatientById(@Param('id') id: string, @Req() req: any) {
+    const patient = await this.patientsService.getPatientById(id);
+    if (req.user.role === UserRole.INSURANCE) {
+      const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+        req.user,
+      );
+      this.dashboardService.assertSameInsurance(
+        patient.insuranceId,
+        scopedInsuranceId,
+        'insured patient',
+      );
+    }
+    return patient;
   }
 
   @Post('patients')
   @Roles(UserRole.INSURANCE, UserRole.ADMIN)
   @ApiOperation({ summary: 'Register insured patient' })
-  async registerPatient(@Body() dto: RegisterInsuredPatientDto) {
-    return this.patientsService.registerPatient(dto);
+  async registerPatient(
+    @Req() req: any,
+    @Body() dto: RegisterInsuredPatientDto,
+  ) {
+    const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+      req.user,
+      dto.insuranceId,
+    );
+    return this.patientsService.registerPatient({
+      ...dto,
+      ...(scopedInsuranceId ? { insuranceId: scopedInsuranceId } : {}),
+    });
   }
 
   @Patch('patients/:id')
@@ -365,8 +461,20 @@ export class InsuranceDashboardController {
   @ApiParam({ name: 'id', description: 'Patient ID' })
   async updatePatient(
     @Param('id') id: string,
+    @Req() req: any,
     @Body() dto: Partial<RegisterInsuredPatientDto>,
   ) {
+    if (req.user.role === UserRole.INSURANCE) {
+      const scopedInsuranceId = await this.dashboardService.resolveInsuranceScope(
+        req.user,
+      );
+      const patient = await this.patientsService.getPatientById(id);
+      this.dashboardService.assertSameInsurance(
+        patient.insuranceId,
+        scopedInsuranceId,
+        'insured patient',
+      );
+    }
     return this.patientsService.updatePatient(id, dto);
   }
 
@@ -404,7 +512,8 @@ export class InsuranceDashboardController {
   @Roles(UserRole.INSURANCE, UserRole.ADMIN)
   @ApiOperation({ summary: 'Get insurance provider by ID' })
   @ApiParam({ name: 'id', description: 'Provider ID' })
-  async getProviderById(@Param('id') id: string) {
+  async getProviderById(@Param('id') id: string, @Req() req: any) {
+    await this.dashboardService.resolveInsuranceScope(req.user, id);
     return this.dashboardService.getProviderById(id);
   }
 
@@ -468,10 +577,16 @@ export class InsuranceDashboardController {
   @ApiOperation({ summary: 'Export Monthly Claims Summary (PDF)' })
   @ApiQuery({ name: 'insuranceId', required: true })
   async exportMonthlySummary(
+    @Req() req: any,
     @Query('insuranceId') insuranceId: string,
     @Res() res: Response,
   ) {
-    await this.reportsService.generateMonthlySummary(insuranceId, res);
+    const scopedInsuranceId =
+      (await this.dashboardService.resolveInsuranceScope(
+        req.user,
+        insuranceId,
+      )) ?? insuranceId;
+    await this.reportsService.generateMonthlySummary(scopedInsuranceId, res);
   }
 
   @Get('reports/payout-register')
@@ -479,10 +594,16 @@ export class InsuranceDashboardController {
   @ApiOperation({ summary: 'Export Pharmacy Payout Register (CSV)' })
   @ApiQuery({ name: 'insuranceId', required: true })
   async exportPayoutRegister(
+    @Req() req: any,
     @Query('insuranceId') insuranceId: string,
     @Res() res: Response,
   ) {
-    await this.reportsService.generatePayoutRegister(insuranceId, res);
+    const scopedInsuranceId =
+      (await this.dashboardService.resolveInsuranceScope(
+        req.user,
+        insuranceId,
+      )) ?? insuranceId;
+    await this.reportsService.generatePayoutRegister(scopedInsuranceId, res);
   }
 
   @Get('reports/rejection-analysis')
@@ -490,10 +611,16 @@ export class InsuranceDashboardController {
   @ApiOperation({ summary: 'Export Rejection Analysis Report (PDF)' })
   @ApiQuery({ name: 'insuranceId', required: true })
   async exportRejectionAnalysis(
+    @Req() req: any,
     @Query('insuranceId') insuranceId: string,
     @Res() res: Response,
   ) {
-    await this.reportsService.generateRejectionAnalysis(insuranceId, res);
+    const scopedInsuranceId =
+      (await this.dashboardService.resolveInsuranceScope(
+        req.user,
+        insuranceId,
+      )) ?? insuranceId;
+    await this.reportsService.generateRejectionAnalysis(scopedInsuranceId, res);
   }
 
   @Get('reports/coverage-audit')
@@ -501,9 +628,15 @@ export class InsuranceDashboardController {
   @ApiOperation({ summary: 'Export Insured Patient Coverage Audit (CSV)' })
   @ApiQuery({ name: 'insuranceId', required: true })
   async exportCoverageAudit(
+    @Req() req: any,
     @Query('insuranceId') insuranceId: string,
     @Res() res: Response,
   ) {
-    await this.reportsService.generateCoverageAudit(insuranceId, res);
+    const scopedInsuranceId =
+      (await this.dashboardService.resolveInsuranceScope(
+        req.user,
+        insuranceId,
+      )) ?? insuranceId;
+    await this.reportsService.generateCoverageAudit(scopedInsuranceId, res);
   }
 }

@@ -142,7 +142,7 @@ describe('SMS Medication Reminder End-to-End Pipeline', () => {
     webhooksController = new ReminderWebhooksController(remindersService);
   });
 
-  it('runs complete lifecycle: fires reminder -> SMS sent -> webhook delivered -> patient replies YES -> dose confirmed', async () => {
+  it('runs complete lifecycle: fires reminder -> SMS sent -> webhook delivered -> query delivery history', async () => {
     // 1. Scheduler fires due reminder
     await schedulerService.dispatchDueReminders();
 
@@ -163,26 +163,13 @@ describe('SMS Medication Reminder End-to-End Pipeline', () => {
     expect(deliveryWebhookRes.newStatus).toBe(ReminderStatus.DELIVERED);
     expect(sentLog.status).toBe(ReminderStatus.DELIVERED);
 
-    // 3. Patient confirms intake via SMS reply ("YES")
-    const inboundWebhookRes = await webhooksController.handleInboundSms({
-      from: '+250788111222',
-      text: 'YES',
-    });
-
-    expect(inboundWebhookRes.success).toBe(true);
-    expect(inboundWebhookRes.confirmed).toBe(true);
-    expect(inboundWebhookRes.medicine).toBe('Amoxicillin');
-    expect(sentLog.status).toBe(ReminderStatus.COMPLETED);
-    expect(sentLog.confirmationSource).toBe('SMS');
-    expect(sentLog.confirmationTime).toBeDefined();
-
-    // 4. Query delivery history
+    // 3. Query delivery history
     const history = await remindersService.getLogs(
       { id: mockPatientUser.id, role: UserRole.PATIENT },
-      { status: ReminderStatus.COMPLETED },
+      { status: ReminderStatus.DELIVERED },
     );
 
     expect(history.data).toHaveLength(1);
-    expect(history.data[0].status).toBe(ReminderStatus.COMPLETED);
+    expect(history.data[0].status).toBe(ReminderStatus.DELIVERED);
   });
 });

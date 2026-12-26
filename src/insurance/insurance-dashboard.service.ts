@@ -428,4 +428,72 @@ export class InsuranceDashboardService {
 
     return updatedProvider;
   }
+
+  async resolveInsuranceScope(
+    user: { id: string; role: string },
+    requestedInsuranceId?: string,
+  ): Promise<string | undefined> {
+    if (user.role === 'ADMIN') {
+      return requestedInsuranceId;
+    }
+
+    if (user.role === 'INSURANCE') {
+      const provider = await this.prismaService.prisma.insuranceProvider.findFirst({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (!provider) {
+        throw new ForbiddenException('Insurance provider account not found');
+      }
+      if (requestedInsuranceId && requestedInsuranceId !== provider.id) {
+        throw new ForbiddenException(
+          'Access denied to another insurance provider',
+        );
+      }
+      return provider.id;
+    }
+
+    return requestedInsuranceId;
+  }
+
+  async resolvePharmacyScope(
+    user: { id: string; role: string },
+    requestedPharmacyId?: string,
+  ): Promise<string | undefined> {
+    if (user.role === 'ADMIN' || user.role === 'INSURANCE') {
+      return requestedPharmacyId;
+    }
+
+    const prisma = this.prismaService.prisma;
+    const owned = await prisma.pharmacy.findFirst({
+      where: { ownerId: user.id, deletedAt: null },
+      select: { id: true },
+    });
+    const employed = owned
+      ? null
+      : await prisma.pharmacyEmployee.findFirst({
+          where: { userId: user.id },
+          select: { pharmacyId: true },
+        });
+    const ownPharmacyId = owned?.id || employed?.pharmacyId;
+    if (!ownPharmacyId) {
+      throw new ForbiddenException('Pharmacy account not found');
+    }
+    if (requestedPharmacyId && requestedPharmacyId !== ownPharmacyId) {
+      throw new ForbiddenException('Access denied to another pharmacy');
+    }
+    return ownPharmacyId;
+  }
+
+  assertSameInsurance(
+    recordInsuranceId: string | null | undefined,
+    scopedInsuranceId: string | undefined,
+    resourceName = 'resource',
+  ) {
+    if (scopedInsuranceId && recordInsuranceId !== scopedInsuranceId) {
+      throw new ForbiddenException(
+        `Access denied to another insurance provider's ${resourceName}`,
+      );
+    }
+  }
 }

@@ -302,12 +302,6 @@ export const AUDIT_ROUTE_MAP: AuditRouteConfig[] = [
     action: 'CREATE',
   },
   {
-    method: 'PATCH',
-    pattern: /\/reminders\/logs\/[^/]+\/complete$/,
-    entityType: 'ReminderSchedule',
-    action: 'COMPLETE',
-  },
-  {
     method: 'POST',
     pattern: /\/reminders$/,
     entityType: 'ReminderSchedule',

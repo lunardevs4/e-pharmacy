@@ -113,23 +113,6 @@ export class RemindersController {
     return this.remindersService.deleteSchedule(req.user, id);
   }
 
-  @Patch('logs/:logId/complete')
-  @Roles(UserRole.PATIENT)
-  @ApiOperation({
-    summary: 'Mark medication intake as completed (patient only)',
-    description:
-      'Endpoint: PATCH /api/v1/reminders/logs/:logId/complete\n\nURL Parameters:\n- logId (UUID): The unique identifier of the reminder log to mark as completed',
-  })
-  @ApiParam({
-    name: 'logId',
-    type: 'string',
-    description: 'Reminder log UUID',
-    example: '550e8400-e29b-41d4-a716-446655440000',
-  })
-  markIntake(@Param('logId') logId: string, @Req() req: any) {
-    return this.remindersService.markIntake(req.user, logId);
-  }
-
   @Get('history')
   @Roles(
     UserRole.PATIENT,

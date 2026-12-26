@@ -10,7 +10,6 @@ import {
   UpdateReminderScheduleDto,
   ReminderLogQueryDto,
   DeliveryStatusWebhookDto,
-  InboundSmsWebhookDto,
 } from './dto/reminders.dto';
 import { UserRole, ReminderStatus, NotificationType } from '@generated/prisma';
 import {
@@ -189,15 +188,11 @@ export class RemindersService {
         where: { endDate: { gt: new Date() } },
       });
       const totalLogs = await prisma.reminderLog.count();
-      const completedLogs = await prisma.reminderLog.count({
-        where: { status: ReminderStatus.COMPLETED },
-      });
       return {
         aggregatedAnalytics: true,
         totalSchedules,
         activeSchedules,
         totalLogs,
-        completedLogs,
       };
     }
 
@@ -263,50 +258,6 @@ export class RemindersService {
     if (!schedule || schedule.patientId !== patient.id)
       throw new NotFoundException('Reminder not found');
     return prisma.reminderSchedule.delete({ where: { id: safeId } });
-  }
-
-  async markIntake(
-    user: AuthenticatedUser,
-    logId: string,
-    confirmationSource: 'APP' | 'SMS' | 'SYSTEM' = 'APP',
-  ) {
-    const prisma = this.prismaService.prisma;
-    const safeUserId = validateUuid(user.id, 'userId');
-    const safeLogId = validateUuid(logId, 'logId');
-
-    if (user.role !== UserRole.PATIENT) {
-      throw new ForbiddenException('Only patients can mark medication intake');
-    }
-
-    const patient = await this.getPatientFromUser(prisma, safeUserId);
-    const log = await prisma.reminderLog.findUnique({
-      where: { id: safeLogId },
-      include: { schedule: true },
-    });
-    if (!log) throw new NotFoundException('Reminder log not found');
-    if (log.schedule.patientId !== patient.id) {
-      throw new ForbiddenException('This reminder log does not belong to you');
-    }
-    if (
-      log.status === ReminderStatus.COMPLETED ||
-      log.status === ReminderStatus.MISSED ||
-      log.status === ReminderStatus.SKIPPED ||
-      log.status === ReminderStatus.CANCELLED
-    ) {
-      throw new BadRequestException(
-        'This reminder dose can no longer be updated',
-      );
-    }
-
-    return prisma.reminderLog.update({
-      where: { id: safeLogId },
-      data: {
-        status: ReminderStatus.COMPLETED,
-        sentAt: log.sentAt ?? new Date(),
-        confirmationSource,
-        confirmationTime: new Date(),
-      },
-    });
   }
 
   async getLogs(
@@ -447,17 +398,6 @@ export class RemindersService {
       };
     }
 
-    // Do not downgrade a COMPLETED dose back to DELIVERED/SENT
-    if (log.status === ReminderStatus.COMPLETED) {
-      return {
-        success: true,
-        updated: false,
-        logId: log.id,
-        currentStatus: log.status,
-        message: 'Dose already marked as COMPLETED by patient',
-      };
-    }
-
     const updated = await prisma.reminderLog.update({
       where: { id: log.id },
       data: {
@@ -477,108 +417,4 @@ export class RemindersService {
       newStatus: updated.status,
     };
   }
-
-  async handleInboundSmsWebhook(dto: InboundSmsWebhookDto) {
-    const prisma = this.prismaService.prisma;
-    const rawFrom = (dto.from || dto.phoneNumber || '').trim();
-    const rawText = (dto.text || dto.message || '').trim();
-
-    if (!rawFrom || !rawText) {
-      return {
-        success: false,
-        message: 'Inbound webhook payload missing sender phone number or text',
-      };
-    }
-
-    // Check affirmative keywords (English and Kinyarwanda)
-    const isAffirmative =
-      /^(YES|Y|TAKEN|DONE|1|OK|EGO|NAYIFASHE|NAKIRIYE)(\b|!|\.)/i.test(rawText);
-
-    if (!isAffirmative) {
-      return {
-        success: true,
-        confirmed: false,
-        message: `Inbound message "${rawText}" is not a recognized confirmation keyword`,
-      };
-    }
-
-    // Normalize phone number: e.g. +250788123456 -> matches 0788123456, 250788123456, +250788123456
-    const digitsOnly = rawFrom.replace(/\D/g, '');
-    const phoneCandidates = [rawFrom];
-    if (digitsOnly.startsWith('250')) {
-      phoneCandidates.push('+' + digitsOnly);
-      phoneCandidates.push('0' + digitsOnly.slice(3));
-      phoneCandidates.push(digitsOnly);
-    } else if (digitsOnly.startsWith('07')) {
-      phoneCandidates.push('+250' + digitsOnly.slice(1));
-      phoneCandidates.push('250' + digitsOnly.slice(1));
-      phoneCandidates.push(digitsOnly);
-    }
-
-    const user = await prisma.user.findFirst({
-      where: {
-        phone: { in: phoneCandidates },
-      },
-      include: { patient: true },
-    });
-
-    if (!user || !user.patient) {
-      return {
-        success: true,
-        confirmed: false,
-        message: `No registered patient found with phone number ${rawFrom}`,
-      };
-    }
-
-    // Find the most recent active/due reminder log for this patient within the last 12 hours
-    const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000);
-    const activeLog = await prisma.reminderLog.findFirst({
-      where: {
-        patientId: user.patient.id,
-        status: {
-          in: [
-            ReminderStatus.SENT,
-            ReminderStatus.DELIVERED,
-            ReminderStatus.PENDING,
-            ReminderStatus.QUEUED,
-          ],
-        },
-        createdAt: { gte: twelveHoursAgo },
-      },
-      include: {
-        schedule: {
-          include: { medicine: { select: { tradeName: true } } },
-        },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (!activeLog) {
-      return {
-        success: true,
-        confirmed: false,
-        message: `No pending or delivered reminder found in the active window for patient ${user.patient.id}`,
-      };
-    }
-
-    const confirmedLog = await prisma.reminderLog.update({
-      where: { id: activeLog.id },
-      data: {
-        status: ReminderStatus.COMPLETED,
-        confirmationSource: 'SMS',
-        confirmationTime: new Date(),
-      },
-    });
-
-    return {
-      success: true,
-      confirmed: true,
-      logId: confirmedLog.id,
-      patientId: user.patient.id,
-      medicine: activeLog.schedule.medicine.tradeName,
-      confirmationTime: confirmedLog.confirmationTime,
-    };
-  }
-
-
 }

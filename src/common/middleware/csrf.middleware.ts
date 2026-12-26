@@ -9,7 +9,13 @@ import {
 import { sendApiError } from '../http/api-response';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-const EXEMPT_ROUTES = ['/api/v1/auth/login', '/api/v1/auth/register'];
+const EXEMPT_ROUTES = [
+  '/api/v1/auth/login',
+  '/api/v1/auth/register',
+  '/api/v1/reminders/webhooks/delivery-status',
+  '/api/v1/reminders/webhooks/inbound-sms',
+  '/api/v1/communication/sms/webhook',
+];
 
 function tokensMatch(
   expected: string | undefined,

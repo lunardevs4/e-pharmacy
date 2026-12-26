@@ -66,8 +66,9 @@ export class SearchService {
     const safePage = validatePositiveInt(page, 'page', 1);
     const safeLimit = validatePositiveInt(limit, 'limit', 10);
     const safeRadius = validatePositiveInt(radius, 'radius', 5);
-    const safeQuery = query
-      ? validateSafeString(query, 'query', 200)
+    const trimmedQuery = query?.trim();
+    const safeQuery = trimmedQuery
+      ? validateSafeString(trimmedQuery, 'query', 200)
       : undefined;
     const safeCategoryId = categoryId
       ? validateUuid(categoryId, 'categoryId')
@@ -79,7 +80,9 @@ export class SearchService {
       medicine: {
         is: {},
       },
+      deletedAt: null,
       quantity: { gt: 0 },
+      OR: [{ expiryDate: null }, { expiryDate: { gt: new Date() } }],
       pharmacy: { isActive: true, status: 'APPROVED', deletedAt: null },
     };
 

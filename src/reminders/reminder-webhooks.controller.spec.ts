@@ -7,7 +7,6 @@ describe('ReminderWebhooksController', () => {
   beforeEach(() => {
     mockRemindersService = {
       handleDeliveryStatusWebhook: jest.fn(),
-      handleInboundSmsWebhook: jest.fn(),
     };
 
     controller = new ReminderWebhooksController(mockRemindersService);
@@ -26,20 +25,5 @@ describe('ReminderWebhooksController', () => {
     expect(
       mockRemindersService.handleDeliveryStatusWebhook,
     ).toHaveBeenCalledWith(payload);
-  });
-
-  it('should delegate inbound SMS callback to RemindersService', async () => {
-    mockRemindersService.handleInboundSmsWebhook.mockResolvedValue({
-      success: true,
-      confirmed: true,
-    });
-
-    const payload = { from: '+250788123456', text: 'YES' };
-    const result = await controller.handleInboundSms(payload);
-
-    expect(result).toEqual({ success: true, confirmed: true });
-    expect(mockRemindersService.handleInboundSmsWebhook).toHaveBeenCalledWith(
-      payload,
-    );
   });
 });
