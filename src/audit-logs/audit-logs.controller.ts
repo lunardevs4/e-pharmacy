@@ -45,8 +45,10 @@ export class AuditLogsController {
   }
 
   @Get('pharmacy/:pharmacyId')
-  @Roles(UserRole.PHARMACY_OWNER, UserRole.PHARMACIST)
-  @ApiOperation({ summary: 'View audit logs for an authorized pharmacy' })
+  @Roles(UserRole.PHARMACY_OWNER)
+  @ApiOperation({
+    summary: 'View audit logs for an authorized pharmacy (owner only)',
+  })
   findByPharmacy(
     @Req() req: any,
     @Param('pharmacyId') pharmacyId: string,

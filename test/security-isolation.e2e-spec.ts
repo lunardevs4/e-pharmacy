@@ -408,6 +408,7 @@ describe('Security, Tenant Isolation, and Permissions (e2e)', () => {
   describe('SEC-04: Pharmacist permissions on staff management and audit logs', () => {
     it('denies pharmacist on staff management and allows on pharmacy audit logs', async () => {
       const pharmacistToken = tokenFor(UserRole.PHARMACIST, pharmacistAId);
+      const ownerAToken = tokenFor(UserRole.PHARMACY_OWNER, ownerAId);
       const csrf = await getCsrfHeaders();
 
       await request(app.getHttpServer())
@@ -425,6 +426,11 @@ describe('Security, Tenant Isolation, and Permissions (e2e)', () => {
       await request(app.getHttpServer())
         .get(`/api/v1/audit-logs/pharmacy/${p1Id}`)
         .set('Authorization', `Bearer ${pharmacistToken}`)
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .get(`/api/v1/audit-logs/pharmacy/${p1Id}`)
+        .set('Authorization', `Bearer ${ownerAToken}`)
         .expect(200);
     });
   });
